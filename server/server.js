@@ -20,6 +20,8 @@ const intake = point.extend({
     .string()
     .trim()
     .regex(/^[A-Za-z0-9 -]{1,18}$/),
+  pickupLocation: z.string().trim().min(1).max(120).optional(),
+  source: z.enum(['dispatcher', 'ambulance']).optional(),
   age: z.number().int().min(0).max(120).nullable(),
   need: z.enum(needs),
   severity: z.number().int().min(1).max(5),
@@ -139,6 +141,7 @@ app.post('/api/cases', async (req, res) => {
     ...intake.parse(req.body),
     id: randomUUID(),
     version: 0,
+    confirmed: req.body.source !== 'dispatcher',
     history: [],
     declined: [],
     token: randomBytes(24).toString('hex'),
@@ -154,6 +157,7 @@ app.post('/api/cases', async (req, res) => {
 app.get('/api/cases/:id/matches', async (req, res) => {
   const c = await get(db, 'cases', req.params.id)
   check(c.status === 'Matching')
+  check(c.confirmed !== false, 'Case requires ambulance confirmation')
   res.json(await match(db, c))
 })
 app.post('/api/cases/:id', async (req, res) => {
@@ -168,6 +172,7 @@ app.post('/api/cases/:id', async (req, res) => {
         'Arrive',
         'Cancel',
         'Locate',
+        'Confirm',
       ]),
       version: z.number().int(),
       site: z.string().optional(),
@@ -201,9 +206,12 @@ app.post('/api/cases/:id', async (req, res) => {
       c.version === version + 2
     check(c.version === version || independent || reroutingFix)
     const allowed = {
-      Matching: c.departedAt
-        ? ['Alert', 'Locate', 'Cancel']
-        : ['Alert', 'Cancel'],
+      Matching:
+        c.confirmed === false
+          ? ['Confirm', 'Cancel']
+          : c.departedAt
+            ? ['Alert', 'Locate', 'Cancel']
+            : ['Alert', 'Cancel'],
       Pending: [
         'Accept',
         'Decline',
@@ -221,8 +229,13 @@ app.post('/api/cases/:id', async (req, res) => {
   const result = await transaction(async (tx) => {
     const c = await get(tx, 'cases', prior.id, true)
     validate(c)
+    if (action === 'Confirm') {
+      check(c.confirmed === false, 'Case is already confirmed')
+      c.confirmed = true
+      event(c, 'Confirmed', undefined, 'Matching')
+    }
     // Existing demo cases may have been alerted before alert versions were stored.
-    if (c.status === 'Pending') c.alertVersion ??= c.version
+    else if (c.status === 'Pending') c.alertVersion ??= c.version
     if (action === 'Alert' || action === 'Accept') {
       const h = await get(tx, 'sites', site || '', true)
       check(eligible(c, h), 'Hospital no longer available. Refresh matches.')
@@ -276,6 +289,8 @@ app.post('/api/cases/:id', async (req, res) => {
         c.status === 'Pending' ? 'Pending' : 'En route',
       )
       c.departedAt = c.history.at(-1).at
+    } else if (action === 'Confirm') {
+      // Confirmation was recorded before the action chain.
     } else event(c, 'Arrived')
     if (['Cancelled', 'Arrived'].includes(c.status) && c.trip)
       delete c.trip.lookup

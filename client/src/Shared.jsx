@@ -83,6 +83,9 @@ export function Case({ c, role, act, sites, run }) {
           {c.trip && active(c) && <Estimate {...c.trip} />}
         </div>
       )}
+      {c.pickupLocation && (
+        <small>Pickup · {c.pickupLocation}</small>
+      )}
       {!crew && (
         <small>
           Position · {c.lat}, {c.lng}
