@@ -25,6 +25,7 @@ import {
   CheckCircle2,
   Maximize2,
   Minimize2,
+  Plus,
 } from 'lucide-react'
 import { Elapsed } from './Handoff'
 import { Brand, Signal, Message, Case, CaseStatus } from './Shared'
@@ -378,9 +379,10 @@ function HospitalView({
     </>
   )
 }
-function Dispatch({ state, page, show, go }) {
+function Dispatch({ state, page, show, go, session }) {
   const { cases, hospitals: sites } = state
   const [focus, set] = useState(''),
+    [creating, create] = useState(false),
     [expanded, toggle] = useState(false)
   const [initial, filter] = useState('All')
   function drill(index) {
@@ -410,6 +412,90 @@ function Dispatch({ state, page, show, go }) {
   if (page === 'Cases') return queue
   return (
     <>
+      {!full && (
+        <div className="row" style={{ marginBottom: 18 }}>
+          <h2>Create an emergency</h2>
+          <button type="button" onClick={() => create(!creating)}>
+            <Plus />
+            {creating ? 'Close form' : 'Create Emergency'}
+          </button>
+        </div>
+      )}
+      {creating && (
+        <form
+          className="card stack"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const d = Object.fromEntries(new FormData(e.currentTarget))
+            session.run(async () => {
+              await api('cases', {
+                unit: d.unit,
+                age: d.age ? +d.age : null,
+                need: d.need,
+                severity: +d.severity,
+                icu: !!d.icu,
+                pickupLocation: d.pickupLocation,
+                source: 'dispatcher',
+                lat: +d.lat,
+                lng: +d.lng,
+              })
+              create(false)
+              return 'Emergency created'
+            })
+          }}
+        >
+          <strong>New emergency case</strong>
+          <div className="pair">
+            <label>
+              Unit / ambulance ID
+              <input name="unit" required pattern="[A-Za-z0-9 -]{1,18}" defaultValue="MH-01" />
+            </label>
+            <label>
+              Age (optional)
+              <input name="age" type="number" min="0" max="120" />
+            </label>
+          </div>
+          <div className="pair">
+            <label>
+              Emergency type
+              <select name="need" defaultValue={state.needs[0]}>
+                {state.needs.map((need) => (
+                  <option key={need}>{need}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Severity
+              <select name="severity" defaultValue="3">
+                {[1, 2, 3, 4, 5].map((severity) => (
+                  <option key={severity} value={severity}>
+                    {severity}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label>
+            Pickup location
+            <input name="pickupLocation" required defaultValue="Dadar · Sample" maxLength={120} />
+          </label>
+          <div className="pair">
+            <label>
+              Latitude
+              <input name="lat" type="number" required step="any" min="18.8" max="19.4" defaultValue="19.018" />
+            </label>
+            <label>
+              Longitude
+              <input name="lng" type="number" required step="any" min="72.7" max="73.1" defaultValue="72.842" />
+            </label>
+          </div>
+          <label className="check">
+            ICU bed required
+            <input type="checkbox" name="icu" />
+          </label>
+          <button type="submit">Create case</button>
+        </form>
+      )}
       {!full && (
         <Stats
           open={drill}
@@ -710,7 +796,7 @@ export default function App({ hospital }) {
                 {...{ state, h, page, session, renderCase, show, go, editing }}
               />
             ) : (
-              <Dispatch {...{ state, page, show, go }} />
+              <Dispatch {...{ state, page, show, go, session }} />
             )}
           </fieldset>
         </main>

@@ -39,7 +39,7 @@ const icons = {
   'Maternity Emergency': Baby,
   Trauma: Bandage,
 }
-function Intake({ state, run, create }) {
+function Intake({ state, run, create, unit }) {
   const [pickup, next] = useState(false)
   function step(v) {
     next(v)
@@ -80,7 +80,7 @@ function Intake({ state, run, create }) {
               pattern="[A-Za-z0-9 \-]{1,18}"
               title="Letters, numbers, spaces and hyphens"
               required
-              defaultValue="MH-01"
+              defaultValue={unit}
               maxLength={18}
             />
           </label>
@@ -346,6 +346,9 @@ function Matches({ c, act, sites }) {
 export default function Ambulance() {
   const session = useSession()
   const { state, online, busy, run, act } = session
+  const [unit, setUnit] = useState(
+    () => localStorage.getItem('goldenroute-unit') || 'MH-01',
+  )
   const [view, setView] = useState(() => location.hash.slice(1) || 'new')
   useEffect(() => {
     function change() {
@@ -355,8 +358,8 @@ export default function Ambulance() {
     window.addEventListener('hashchange', change)
     return () => window.removeEventListener('hashchange', change)
   }, [])
-  const cases = state?.cases || [],
-    c = cases.find((c) => c.id === view)
+  const cases = (state?.cases || []).filter((item) => item.unit === unit),
+    c = cases.find((item) => item.id === view)
   const status = c?.status
   useEffect(() => {
     if (status) window.scrollTo(0, 0)
@@ -382,6 +385,17 @@ export default function Ambulance() {
             <Brand />
             <Signal online={online} />
           </div>
+          <label style={{ marginTop: 12, color: 'white' }}>
+            Ambulance unit
+            <input
+              value={unit}
+              onChange={(e) => {
+                setUnit(e.target.value)
+                localStorage.setItem('goldenroute-unit', e.target.value)
+              }}
+              pattern="[A-Za-z0-9 -]{1,18}"
+            />
+          </label>
           <div className="eyebrow">Mumbai • Crew simulation</div>
           <h1>{title}</h1>
           <Vehicle className="vehicle" />
@@ -395,6 +409,7 @@ export default function Ambulance() {
               <Intake
                 state={state}
                 run={run}
+                unit={unit}
                 create={(d) =>
                   run(async () => {
                     const next = await api('cases', d)
@@ -428,7 +443,9 @@ export default function Ambulance() {
                   act={act}
                   run={run}
                 />
-                {c.status === 'Matching' ? (
+                {c.confirmed === false && c.status === 'Matching' ? (
+                  <button onClick={() => act(c, 'Confirm')}>Confirm Case</button>
+                ) : c.status === 'Matching' ? (
                   <>
                     <Matches
                       key={c.id}
